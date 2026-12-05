@@ -1,5 +1,7 @@
 require('dotenv').config({ quiet: true });
 const express = require('express');
+const swaggerUi = require('swagger-ui-express');
+const openApi = require('./docs/openapi');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const createImageStore = require('./services/imageStore');
@@ -8,12 +10,13 @@ const auth = require('./middleware/auth');
 const errorHandler = require('./middleware/errorHandler');
 const pagesRoutes = require('./routes/pages');
 const imageRoutes = require('./routes/fileImages');
+const restApi = require('./routes/restApi');
 const AppError = require('./services/errors');
 
 function createApp(options = {}) {
   const app = express();
   const store = createImageStore(options.dataFile || process.env.DATA_FILE || path.join(__dirname, 'data/images.json'));
-  const logger = createLogger(options.logFile || path.join(__dirname, 'logs/app.log'), options.logConsole !== false);
+  const logger = createLogger(options.logFile || process.env.LOG_FILE || path.join(__dirname, 'logs/app.log'), options.logConsole !== false);
   app.disable('x-powered-by');
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, 'views'));
@@ -28,6 +31,12 @@ function createApp(options = {}) {
   app.use(auth);
   app.use(logger.middleware);
   app.use(express.static(path.join(__dirname, 'public')));
+  app.get('/openapi.json', (req, res) => res.json(openApi));
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, {
+    customSiteTitle: 'Swagger UI — Конвертер изображений',
+    swaggerOptions: { url: '/openapi.json', docExpansion: 'none', validatorUrl: null }
+  }));
+  app.use('/api/v1', restApi(options.apiToken ?? process.env.API_TOKEN, logger.checkWritable));
   app.use(express.json({ limit: '16kb', strict: true }));
   app.use(express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 20 }));
   const requireAdmin = (req, res, next) => {

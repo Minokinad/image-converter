@@ -1,0 +1,6 @@
+{
+  "title": { "minLength": 1, "maxLength": 80 },
+  "description": { "minLength": 0, "maxLength": 200 },
+  "search": { "minLength": 1, "maxLength": 80 },
+  "pagination": { "pageSize": 20, "maxPageSize": 100 }
+}
