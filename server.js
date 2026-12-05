@@ -4,6 +4,8 @@ const swaggerUi = require('swagger-ui-express');
 const openApi = require('./docs/openapi');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { createRestPool } = require('./config/restDatabase');
 const createImageStore = require('./services/imageStore');
 const createLogger = require('./middleware/logger');
 const auth = require('./middleware/auth');
@@ -15,6 +17,7 @@ const AppError = require('./services/errors');
 
 function createApp(options = {}) {
   const app = express();
+  const restPool = options.restPool ?? createRestPool();
   const store = createImageStore(options.dataFile || process.env.DATA_FILE || path.join(__dirname, 'data/images.json'));
   const logger = createLogger(options.logFile || process.env.LOG_FILE || path.join(__dirname, 'logs/app.log'), options.logConsole !== false);
   app.disable('x-powered-by');
@@ -36,7 +39,7 @@ function createApp(options = {}) {
     customSiteTitle: 'Swagger UI — Конвертер изображений',
     swaggerOptions: { url: '/openapi.json', docExpansion: 'none', validatorUrl: null }
   }));
-  app.use('/api/v1', restApi(options.apiToken ?? process.env.API_TOKEN, logger.checkWritable));
+  app.use('/api/v1', restApi(options.apiToken ?? process.env.API_TOKEN, logger.checkWritable, restPool));
   app.use(express.json({ limit: '16kb', strict: true }));
   app.use(express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 20 }));
   const requireAdmin = (req, res, next) => {
@@ -59,22 +62,43 @@ function createApp(options = {}) {
   return app;
 }
 
-if (require.main === module) {
+async function start() {
   const port = process.env.PORT || 3000;
-  const app = createApp();
-  const server = app.listen(port, () => console.log(`Сервер: http://localhost:${port}`));
-  server.on('error', err => { console.error('Не удалось запустить сервер:', err.message); process.exitCode = 1; });
-  server.requestTimeout = 15000;
-  server.headersTimeout = 10000;
-  let closing = false;
-  const shutdown = () => {
-    if (closing) return;
-    closing = true;
-    server.close(async () => { await app.locals.flushLogs(); });
-    server.closeIdleConnections();
-  };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  const pool = createRestPool();
+  try {
+    await pool.query('SELECT id FROM rest_images LIMIT 0');
+    const app = createApp({ restPool: pool });
+    const server = app.listen(port);
+    await once(server, 'listening');
+    console.log(`Сервер: http://localhost:${port}`);
+    server.requestTimeout = 15000;
+    server.headersTimeout = 10000;
+
+    const shutdown = () => {
+      process.off('SIGINT', shutdown);
+      process.off('SIGTERM', shutdown);
+      server.close(async () => {
+        try {
+          await app.locals.flushLogs();
+        } finally {
+          await pool.end();
+        }
+      });
+      server.closeIdleConnections();
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+}
+
+if (require.main === module) {
+  start().catch(error => {
+    console.error('Не удалось запустить сервер:', error.message);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = { createApp };

@@ -7,7 +7,7 @@ const { enumField, integerField, stringField } = require('../services/restValida
 const createRestStore = require('../services/restStore');
 const createRestResourceController = require('../controllers/restResourceController');
 
-function restApi(token, checkLog) {
+function restApi(token, checkLog, pool) {
   const router = express.Router();
   const targetFormat = enumField(rules.allowedTargetFormats);
   const status = enumField(rules.allowedStatuses);
@@ -19,7 +19,6 @@ function restApi(token, checkLog) {
     images: {
       searchField: 'filename',
       filters: { targetFormat, status },
-      relations: { presetId: 'presets', batchId: 'batches' },
       schema: {
         filename: { validate: stringField(rules.filename, /[\u0000-\u001f\u007f/\\]/) },
         originalFormat: { validate: enumField(rules.allowedOriginalFormats) },
@@ -68,14 +67,14 @@ function restApi(token, checkLog) {
   router.use(checkLog);
   const controllers = {};
   for (const [name, resource] of Object.entries(resources)) {
-    Object.assign(resource, { name, store: createRestStore() });
-    controllers[name] = createRestResourceController(resource, resources);
+    const store = createRestStore(pool, name, resource.searchField);
+    controllers[name] = createRestResourceController(name, resource, store);
   }
   router.get('/presets/:id/images', (req, res) =>
-    controllers.images.listRelated(req, res, resources.presets, 'presetId')
+    controllers.images.listRelated(req, res, 'presets', 'presetId')
   );
   router.get('/batches/:id/images', (req, res) =>
-    controllers.images.listRelated(req, res, resources.batches, 'batchId')
+    controllers.images.listRelated(req, res, 'batches', 'batchId')
   );
   for (const [name, controller] of Object.entries(controllers)) {
     router.route(`/${name}`).get(controller.list).post(requireToken, json, controller.create);

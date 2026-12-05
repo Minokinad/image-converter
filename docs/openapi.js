@@ -204,7 +204,7 @@ module.exports = {
   info: {
     title: 'REST API конвертера изображений',
     version: '1.0.0',
-    description: 'Практическое занятие № 2, вариант 8. Задания, пресеты и пакеты хранятся в памяти сервера. Для операций записи введите локальный токен через Authorize.'
+    description: 'Практическое занятие № 2, вариант 8. Задания, пресеты и пакеты хранятся в PostgreSQL. Для операций записи введите локальный токен через Authorize.'
   },
   servers: [{ url: '/api/v1' }],
   tags: Object.values(definitions).map(({ tag }) => ({ name: tag })),
